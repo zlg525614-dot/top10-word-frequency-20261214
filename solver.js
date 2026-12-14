@@ -53,10 +53,16 @@ function scan(buf, size, from, ht, ent, mask, limit, used, state) {
         const ep = (slot & 0xfffff) << 2;
         if (ent[ep] === h && ent[ep + 2] === len) {
           const es = ent[ep + 1];
-          if (buf[es + len - 1] === buf[start + len - 1]) {
-            let k = 0;
-            while (k < len && buf[es + k] === buf[start + k]) k++;
-            if (k === len) {
+          const last = len - 1;
+          if (buf[es + last] === buf[start + last]) {
+            if (len <= 64) {
+              let k = 0;
+              while (k < last && buf[es + k] === buf[start + k]) k++;
+              if (k === last) {
+                ent[ep + 3]++;
+                break;
+              }
+            } else if (buf.compare(buf, es, es + last, start, start + last) === 0) {
               ent[ep + 3]++;
               break;
             }
@@ -91,16 +97,14 @@ function formatTop10(buf, ent, used) {
   for (let id = 1; id <= used; id++) {
     const ep = id << 2;
     const c = ent[ep + 3];
-    if (topLen === 10) {
-      if (c < minC) continue;
-      if (c === minC) {
-        const b0 = buf[ent[ep + 1]];
-        if (b0 > minB0) continue;
-        if (b0 === minB0 && cmpWord(buf, ent[ep + 1], ent[ep + 2], topS[9], topL[9]) >= 0) continue;
-      }
-    }
+    if (topLen === 10 && c < minC) continue;
     const st = ent[ep + 1];
     const ln = ent[ep + 2];
+    if (topLen === 10 && c === minC) {
+      const b0 = buf[st];
+      if (b0 > minB0) continue;
+      if (b0 === minB0 && cmpWord(buf, st, ln, topS[9], topL[9]) >= 0) continue;
+    }
     let pos = topLen;
     while (pos > 0) {
       const pc = topC[pos - 1];
@@ -139,16 +143,16 @@ for (let i = 0; i < files.length; i++) {
 const id = inName.slice(0, -3);
 
 const fd = fs.openSync(inDir + '/' + inName, 'r');
-const size = fs.fstatSync(fd).size;
-const buf = Buffer.allocUnsafeSlow(size + 8);
-let readPos = 0;
-while (readPos < size) {
-  const r = fs.readSync(fd, buf, readPos, size - readPos, null);
+const fileSize = fs.fstatSync(fd).size;
+const buf = Buffer.allocUnsafeSlow(fileSize + 8);
+let size = 0;
+while (size < fileSize) {
+  const r = fs.readSync(fd, buf, size, fileSize - size, null);
   if (r <= 0) break;
-  readPos += r;
+  size += r;
 }
 fs.closeSync(fd);
-// Double sentinel: buf[size]=0 terminates words; buf[size+1]=97 terminates whitespace skip
+// Double sentinel at actual bytes read: buf[size]=0 terminates words; buf[size+1]=97 terminates whitespace skip
 buf[size] = 0;
 buf[size + 1] = 97;
 
